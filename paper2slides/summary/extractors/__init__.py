@@ -37,7 +37,11 @@ def extract_tables_and_figures(
         elements.base_path = str(Path(markdown_path).parent)
     
     # Extract figures
-    elements.figures = extract_figures(content, lines, search_range, search_chars)
+    root = Path(markdown_path).resolve().parent
+    elements.figures = [
+        figure for figure in extract_figures(content, lines, search_range, search_chars)
+        if (root / figure.image_path).resolve().is_relative_to(root)
+    ]
     
     # Extract tables
     elements.tables = extract_tables(content, lines, search_range, search_chars)

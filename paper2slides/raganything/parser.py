@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import argparse
 import base64
+import shutil
 import subprocess
 import tempfile
 import logging
@@ -580,42 +581,83 @@ class MineruParser(Parser):
     # Class-level logger
     logger = logging.getLogger(__name__)
 
+    # "legacy" is `mineru -p/-o`. "parse" is MinerU 4.0 `mineru parse` / `mineru-kit`.
+    _mineru_cli_style: Optional[str] = None
+
+    # Directories MinerU writes markdown files into.
+    # pipeline -> auto/; vlm-* -> vlm/; hybrid-* -> hybrid_auto/.
+    # MinerU 4.0 writes markdown.md under flash|basic|standard|advanced.
+    _METHOD_DIR_NAMES = (
+        "auto",
+        "txt",
+        "ocr",
+        "vlm",
+        "hybrid_auto",
+        "hybrid_txt",
+        "hybrid_ocr",
+        "flash",
+        "basic",
+        "standard",
+        "advanced",
+    )
+
     def __init__(self) -> None:
         """Initialize MineruParser"""
         super().__init__()
 
+    @classmethod
+    def _detect_mineru_cli(cls) -> str:
+        """Tell legacy ``mineru -p/-o`` from MinerU 4.0 ``mineru parse``."""
+        if cls._mineru_cli_style:
+            return cls._mineru_cli_style
+
+        style = "legacy"
+        try:
+            result = subprocess.run(
+                ["mineru", "--help"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="ignore",
+                timeout=30,
+            )
+            help_text = f"{result.stdout or ''}\n{result.stderr or ''}"
+            # `--path` is the legacy CLI. MinerU 4.0 only documents `parse`.
+            if "--path" in help_text or "-p," in help_text:
+                style = "legacy"
+            elif "parse" in help_text:
+                style = "parse"
+        except FileNotFoundError:
+            if shutil.which("mineru-kit"):
+                style = "parse"
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+        cls._mineru_cli_style = style
+        return style
+
     @staticmethod
-    def _run_mineru_command(
+    def _markdown_output_path(input_path: Union[str, Path], output_dir: Union[str, Path]) -> Path:
+        """Markdown path the parse CLI should write."""
+        return Path(output_dir) / f"{Path(input_path).stem}.md"
+
+    @classmethod
+    def _build_legacy_cmd(
+        cls,
         input_path: Union[str, Path],
         output_dir: Union[str, Path],
-        method: str = "auto",
-        lang: Optional[str] = None,
-        backend: Optional[str] = None,
-        start_page: Optional[int] = None,
-        end_page: Optional[int] = None,
-        formula: bool = True,
-        table: bool = True,
-        device: Optional[str] = None,
-        source: Optional[str] = None,
-        vlm_url: Optional[str] = None,
-    ) -> None:
-        """
-        Run mineru command line tool
-
-        Args:
-            input_path: Path to input file or directory
-            output_dir: Output directory path
-            method: Parsing method (auto, txt, ocr)
-            lang: Document language for OCR optimization
-            backend: Parsing backend
-            start_page: Starting page number (0-based)
-            end_page: Ending page number (0-based)
-            formula: Enable formula parsing
-            table: Enable table parsing
-            device: Inference device
-            source: Model source
-            vlm_url: When the backend is `vlm-sglang-client`, you need to specify the server_url
-        """
+        method: str,
+        lang: Optional[str],
+        backend: Optional[str],
+        start_page: Optional[int],
+        end_page: Optional[int],
+        formula: bool,
+        table: bool,
+        device: Optional[str],
+        source: Optional[str],
+        vlm_url: Optional[str],
+    ) -> List[str]:
+        """Build ``mineru -p ... -o ... -m ...``."""
         cmd = [
             "mineru",
             "-p",
@@ -625,7 +667,6 @@ class MineruParser(Parser):
             "-m",
             method,
         ]
-
         if backend:
             cmd.extend(["-b", backend])
         if source:
@@ -644,7 +685,88 @@ class MineruParser(Parser):
             cmd.extend(["-d", device])
         if vlm_url:
             cmd.extend(["-u", vlm_url])
+        return cmd
 
+    @classmethod
+    def _build_parse_cmd(
+        cls,
+        input_path: Union[str, Path],
+        output_dir: Union[str, Path],
+        tier: Optional[str] = None,
+        start_page: Optional[int] = None,
+        end_page: Optional[int] = None,
+    ) -> List[str]:
+        """Build a MinerU 4.0 command that writes a markdown file."""
+        md_path = cls._markdown_output_path(input_path, output_dir)
+        md_path.parent.mkdir(parents=True, exist_ok=True)
+        is_pdf = Path(input_path).suffix.lower() == ".pdf"
+
+        executable = "mineru-kit" if shutil.which("mineru-kit") else "mineru"
+        cmd = [executable, "parse", str(input_path), "-o", str(md_path)]
+        if executable == "mineru":
+            cmd.extend(["--wait", "600"])
+        if is_pdf:
+            pages = "all"
+            if start_page is not None or end_page is not None:
+                # The parse CLI uses one-based inclusive ranges. r1 is the last page.
+                first = (start_page or 0) + 1
+                last = end_page + 1 if end_page is not None else "r1"
+                pages = f"{first}-{last}"
+            cmd.extend(["--pages", pages])
+        if tier:
+            cmd.extend(["--tier", tier])
+        return cmd
+
+    @classmethod
+    def _run_mineru_command(
+        cls,
+        input_path: Union[str, Path],
+        output_dir: Union[str, Path],
+        method: str = "auto",
+        lang: Optional[str] = None,
+        backend: Optional[str] = None,
+        start_page: Optional[int] = None,
+        end_page: Optional[int] = None,
+        formula: bool = True,
+        table: bool = True,
+        device: Optional[str] = None,
+        source: Optional[str] = None,
+        vlm_url: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Parse a single document. Only the default legacy backend can fall back."""
+        root, stem = Path(output_dir), Path(input_path).stem
+        if cls._detect_mineru_cli() == "parse":
+            commands = [cls._build_parse_cmd(
+                input_path, output_dir, start_page=start_page, end_page=end_page
+            )]
+        else:
+            cmd = cls._build_legacy_cmd(
+                input_path, output_dir, method, lang, backend, start_page,
+                end_page, formula, table, device, source, vlm_url,
+            )
+            commands = [cmd]
+            if not backend:
+                commands.append([*cmd, "-b", "pipeline"])
+
+        for attempt, command in enumerate(commands):
+            if attempt:
+                logging.warning("[MinerU] Retrying %s with the pipeline backend", stem)
+            # A batch shares an output directory across files and repeated runs.
+            previous = {
+                path: path.stat().st_mtime_ns
+                for md_files, block_files in cls._output_candidates(root, stem, method)
+                for path in md_files + block_files if path.is_file()
+            }
+            code, errors = cls._execute_mineru(command)
+            if code == 0:
+                blocks, markdown = cls._read_output_files(root, stem, method, previous)
+                if blocks or markdown.strip():
+                    return blocks
+        raise MineruExecutionError(code, errors or [f"No output for {stem}"])
+
+    @staticmethod
+    def _execute_mineru(cmd: List[str]) -> Tuple[int, List[str]]:
+        """Stream the CLI logs. The caller checks the exit code and document output."""
         output_lines = []
         error_lines = []
 
@@ -763,14 +885,7 @@ class MineruParser(Parser):
             stdout_thread.join(timeout=5)
             stderr_thread.join(timeout=5)
 
-            if return_code != 0 or error_lines:
-                logging.info("[MinerU] Command executed failed")
-                raise MineruExecutionError(return_code, error_lines)
-            else:
-                logging.info("[MinerU] Command executed successfully")
-
-        except MineruExecutionError:
-            raise
+            return return_code, error_lines
         except subprocess.CalledProcessError as e:
             logging.error(f"Error running mineru subprocess command: {e}")
             logging.error(f"Command: {' '.join(cmd)}")
@@ -786,72 +901,189 @@ class MineruParser(Parser):
             logging.error(error_message)
             raise RuntimeError(error_message) from e
 
+    @classmethod
+    def _output_candidates(cls, root: Path, stem: str, method: str):
+        """Group files by document and layout. Generic names belong only in subdirs."""
+        document = root / stem
+        methods = dict.fromkeys((method, f"hybrid_{method}", *cls._METHOD_DIR_NAMES))
+        directories = [document / name for name in methods]
+        for directory in [*directories, document, root]:
+            if not directory.is_dir():
+                continue
+            markdown = [directory / f"{stem}.md"]
+            blocks = [directory / f"{stem}_content_list.json"]
+            if directory != root:
+                markdown.extend([directory / "full.md", directory / "markdown.md"])
+                blocks.append(directory / "content_list.json")
+            # Prefer native v1 blocks when the parser exports both formats.
+            blocks.extend(path.with_name(path.stem + "_v2.json") for path in blocks.copy())
+            yield markdown, blocks
+
+    @classmethod
+    def _output_bundles(cls, root: Path, stem: str, method: str, previous=None):
+        """Only pair fresh Markdown and block data from the same layout."""
+        def first(paths):
+            for path in paths:
+                if path.is_file():
+                    stat = path.stat()
+                    if stat.st_size and (not previous or previous.get(path) != stat.st_mtime_ns):
+                        return path
+            return None
+
+        for md_files, block_files in cls._output_candidates(root, stem, method):
+            markdown, blocks = first(md_files), first(block_files)
+            if markdown or blocks:
+                yield markdown, blocks
+
     @staticmethod
-    def _read_output_files(
-        output_dir: Path, file_stem: str, method: str = "auto"
-    ) -> Tuple[List[Dict[str, Any]], str]:
-        """
-        Read the output files generated by mineru
+    def _flatten_content_list(raw_content: Any) -> List[Dict[str, Any]]:
+        """Flatten a content list, including page-grouped v2, into content blocks."""
+        if isinstance(raw_content, dict):
+            for key in ("content_list", "pdf_info"):
+                if key in raw_content:
+                    return MineruParser._flatten_content_list(raw_content[key])
+            return []
+        if not isinstance(raw_content, list):
+            return []
 
-        Args:
-            output_dir: Output directory
-            file_stem: File name without extension
-
-        Returns:
-            Tuple containing (content list JSON, Markdown text)
-        """
-        # Look for the generated files
-        md_file = output_dir / f"{file_stem}.md"
-        json_file = output_dir / f"{file_stem}_content_list.json"
-        images_base_dir = output_dir  # Base directory for images
-
-        file_stem_subdir = output_dir / file_stem
-        if file_stem_subdir.exists():
-            md_file = file_stem_subdir / method / f"{file_stem}.md"
-            json_file = file_stem_subdir / method / f"{file_stem}_content_list.json"
-            images_base_dir = file_stem_subdir / method
-
-        # Read markdown content
-        md_content = ""
-        if md_file.exists():
-            try:
-                with open(md_file, "r", encoding="utf-8") as f:
-                    md_content = f.read()
-            except Exception as e:
-                logging.warning(f"Could not read markdown file {md_file}: {e}")
-
-        # Read JSON content list
-        content_list = []
-        if json_file.exists():
-            try:
-                with open(json_file, "r", encoding="utf-8") as f:
-                    content_list = json.load(f)
-
-                # Always fix relative paths in content_list to absolute paths
-                logging.info(
-                    f"Fixing image paths in {json_file} with base directory: {images_base_dir}"
+        blocks: List[Dict[str, Any]] = []
+        for item in raw_content:
+            if isinstance(item, list):
+                blocks.extend(
+                    block for block in item if isinstance(block, dict)
                 )
-                for item in content_list:
-                    if isinstance(item, dict):
-                        for field_name in [
-                            "img_path",
-                            "table_img_path",
-                            "equation_img_path",
-                        ]:
-                            if field_name in item and item[field_name]:
-                                img_path = item[field_name]
-                                absolute_img_path = (
-                                    images_base_dir / img_path
-                                ).resolve()
-                                item[field_name] = str(absolute_img_path)
-                                logging.debug(
-                                    f"Updated {field_name}: {img_path} -> {item[field_name]}"
-                                )
+            elif isinstance(item, dict):
+                blocks.append(item)
+        return blocks
 
-            except Exception as e:
-                logging.warning(f"Could not read JSON file {json_file}: {e}")
+    @staticmethod
+    def _caption_text(item: Dict[str, Any], *keys: str) -> str:
+        for key in keys:
+            value = item.get(key)
+            if isinstance(value, list):
+                value = " ".join(str(part) for part in value if part)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
 
-        return content_list, md_content
+    @staticmethod
+    def _block_text(item: Dict[str, Any]) -> str:
+        text = item.get("text")
+        if isinstance(text, str) and text.strip():
+            return text.strip()
+        content = item.get("content")
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        if isinstance(content, list):
+            parts = []
+            for span in content:
+                if isinstance(span, str) and span.strip():
+                    parts.append(span.strip())
+                elif isinstance(span, dict):
+                    span_text = span.get("content") or span.get("text") or ""
+                    if isinstance(span_text, str) and span_text.strip():
+                        parts.append(span_text.strip())
+            return " ".join(parts).strip()
+        return ""
+
+    @classmethod
+    def _markdown_image_target(cls, img_path: str, md_dir: Path) -> str:
+        """Image path relative to the markdown file, keeping images/."""
+        path = Path(img_path)
+        if not path.is_absolute():
+            return img_path.replace("\\", "/")
+        try:
+            return path.resolve().relative_to(md_dir.resolve()).as_posix()
+        except ValueError:
+            parts = path.parts
+            if "images" in parts:
+                return "/".join(parts[parts.index("images") :])
+            return path.as_posix()
+
+    @classmethod
+    def _content_blocks_to_markdown(
+        cls, content_list: List[Dict[str, Any]], md_dir: Path
+    ) -> str:
+        """Turn content blocks into the markdown file fast mode reads."""
+        parts: List[str] = []
+        for item in content_list:
+            if not isinstance(item, dict):
+                continue
+            content_type = item.get("type", "text")
+            if content_type in ("text", "title", "header", "list"):
+                text = cls._block_text(item)
+                if text:
+                    parts.append(text)
+                continue
+            if content_type == "equation":
+                latex = cls._block_text(item) or str(item.get("latex") or "").strip()
+                if latex:
+                    parts.append(f"$$\n{latex}\n$$")
+                continue
+            if content_type == "table":
+                caption = cls._caption_text(item, "table_caption", "caption")
+                body = item.get("table_body") or ""
+                if isinstance(body, str) and body.strip():
+                    chunk = body.strip()
+                    if caption:
+                        chunk = f"{caption}\n\n{chunk}"
+                    parts.append(chunk)
+                elif caption:
+                    parts.append(caption)
+                continue
+            if content_type == "image":
+                img_path = item.get("img_path") or ""
+                if not img_path:
+                    continue
+                caption = cls._caption_text(
+                    item, "image_caption", "img_caption", "caption"
+                )
+                target = cls._markdown_image_target(str(img_path), md_dir)
+                alt = caption or "image"
+                parts.append(f"![{alt}]({target})")
+                if caption:
+                    parts.append(caption)
+        return "\n\n".join(parts).strip()
+
+    @classmethod
+    def _read_output_files(
+        cls, output_dir: Path, file_stem: str, method: str = "auto", previous=None
+    ) -> Tuple[List[Dict[str, Any]], str]:
+        """Load one consistent bundle and reconstruct a missing representation."""
+        bundles = cls._output_bundles(output_dir, file_stem, method, previous)
+        # Prefer a complete bundle, retaining the requested method's priority on ties.
+        for md_file, json_file in sorted(bundles, key=lambda pair: not all(pair)):
+            directory = (md_file or json_file).parent
+            md_content = ""
+            blocks = []
+            if md_file:
+                try:
+                    md_content = md_file.read_text(encoding="utf-8")
+                except (OSError, UnicodeError) as exc:
+                    logging.warning("Could not read %s: %s", md_file, exc)
+            if json_file:
+                try:
+                    raw = json.loads(json_file.read_text(encoding="utf-8"))
+                    blocks = cls._flatten_content_list(raw)
+                except (OSError, ValueError) as exc:
+                    logging.warning("Could not read %s: %s", json_file, exc)
+
+            if not md_content.strip() and blocks:
+                md_content = cls._content_blocks_to_markdown(blocks, directory)
+                if md_content:
+                    target = directory / f"{file_stem}.md"
+                    target.write_text(md_content + "\n", encoding="utf-8")
+            if not blocks and md_content.strip():
+                # The parse CLI may only export Markdown. Normal RAG needs blocks.
+                blocks = [{"type": "text", "text": md_content, "page_idx": 0}]
+
+            if blocks:
+                for item in blocks:
+                    for field in ("img_path", "table_img_path", "equation_img_path"):
+                        if item.get(field):
+                            item[field] = str((directory / item[field]).resolve())
+                return blocks, md_content
+        return [], ""
 
     def parse_pdf(
         self,
@@ -880,8 +1112,6 @@ class MineruParser(Parser):
             if not pdf_path.exists():
                 raise FileNotFoundError(f"PDF file does not exist: {pdf_path}")
 
-            name_without_suff = pdf_path.stem
-
             # Prepare output directory
             if output_dir:
                 base_output_dir = Path(output_dir)
@@ -890,24 +1120,13 @@ class MineruParser(Parser):
 
             base_output_dir.mkdir(parents=True, exist_ok=True)
 
-            # Run mineru command
-            self._run_mineru_command(
+            return self._run_mineru_command(
                 input_path=pdf_path,
                 output_dir=base_output_dir,
                 method=method,
                 lang=lang,
                 **kwargs,
             )
-
-            # Read the generated output files
-            backend = kwargs.get("backend", "")
-            if backend.startswith("vlm-"):
-                method = "vlm"
-
-            content_list, _ = self._read_output_files(
-                base_output_dir, name_without_suff, method=method
-            )
-            return content_list
 
         except MineruExecutionError:
             raise
@@ -1023,8 +1242,6 @@ class MineruParser(Parser):
                         f"Failed to convert image {image_path.name}: {str(e)}"
                     )
 
-            name_without_suff = image_path.stem
-
             # Prepare output directory
             if output_dir:
                 base_output_dir = Path(output_dir)
@@ -1034,24 +1251,13 @@ class MineruParser(Parser):
             base_output_dir.mkdir(parents=True, exist_ok=True)
 
             try:
-                # Run mineru command (images are processed with OCR method)
-                self._run_mineru_command(
+                return self._run_mineru_command(
                     input_path=actual_image_path,
                     output_dir=base_output_dir,
-                    method="ocr",  # Images require OCR method
+                    method="ocr",
                     lang=lang,
                     **kwargs,
                 )
-
-                # Read the generated output files
-                content_list, _ = self._read_output_files(
-                    base_output_dir, name_without_suff, method="ocr"
-                )
-                return content_list
-
-            except MineruExecutionError:
-                raise
-
             finally:
                 # Clean up temporary converted file if it was created
                 if temp_converted_file and temp_converted_file.exists():
@@ -1209,7 +1415,8 @@ class MineruParser(Parser):
             if platform.system() == "Windows":
                 subprocess_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
-            result = subprocess.run(["mineru", "--version"], **subprocess_kwargs)
+            executable = "mineru" if shutil.which("mineru") else "mineru-kit"
+            result = subprocess.run([executable, "--version"], **subprocess_kwargs)
             logging.debug(f"MinerU version: {result.stdout.strip()}")
             return True
         except (subprocess.CalledProcessError, FileNotFoundError):

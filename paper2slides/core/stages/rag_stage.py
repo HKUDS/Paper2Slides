@@ -15,6 +15,56 @@ from ..paths import get_rag_checkpoint
 logger = logging.getLogger(__name__)
 
 
+def _markdown_files(output_dir: Path) -> Dict[Path, int]:
+    """Track parser outputs so a failed retry cannot reuse an old document."""
+    return {
+        path: path.stat().st_mtime_ns
+        for path in sorted(output_dir.rglob("*.md"))
+        if path.is_file() and path.stat().st_size
+    }
+
+
+def _parse_fast_documents(parser, source: Path, output_dir: Path) -> List[str]:
+    """Read text inputs in place and collect fresh Markdown from the other files."""
+    files = parser.filter_supported_files([str(source)]) if source.is_dir() else [str(source)]
+    markdown, documents, errors = [], [], []
+    for name in sorted(files):
+        path = Path(name)
+        if output_dir.resolve() in path.resolve().parents:
+            continue
+        if path.suffix.lower() not in {".md", ".txt"}:
+            documents.append(name)
+            continue
+        # Keep the original directory so relative figures and duplicate stems work.
+        try:
+            if path.read_text(encoding="utf-8").strip():
+                markdown.append(name)
+        except (OSError, UnicodeError) as exc:
+            errors.append(f"{path.name}: {exc}")
+
+    if documents:
+        previous = _markdown_files(output_dir)
+        result = parser.process_batch(
+            file_paths=documents, output_dir=str(output_dir), parse_method="auto", recursive=True
+        )
+        successful = {Path(name).stem for name in result.successful_files}
+        for path, modified in _markdown_files(output_dir).items():
+            parts = path.relative_to(output_dir).parts
+            stem = parts[0] if len(parts) > 1 else path.stem
+            if stem not in successful or previous.get(path) == modified:
+                continue
+            if path.read_text(encoding="utf-8").strip():
+                markdown.append(str(path))
+        if result.failed_files:
+            errors.extend(reason for reason in result.errors.values() if reason)
+    if not markdown:
+        reason = ": " + " | ".join(errors) if errors else ""
+        raise ValueError("No markdown files generated" + reason)
+    for error in errors:
+        logger.warning("Skipped document: %s", error)
+    return sorted(markdown)
+
+
 def _get_image_mime_type(image_path: str) -> str:
     """Get MIME type for image file based on extension"""
     ext = Path(image_path).suffix.lower()
@@ -77,7 +127,8 @@ def _replace_images_with_base64(markdown_content: str, markdown_base_path: str) 
             image_path = str(Path(markdown_base_path) / image_path)
         
         # Try to encode image
-        if Path(image_path).exists():
+        if (Path(image_path).is_file() and
+                Path(image_path).resolve().is_relative_to(Path(markdown_base_path).resolve())):
             base64_str = _encode_image_to_base64(image_path)
             if base64_str:
                 mime_type = _get_image_mime_type(image_path)
@@ -292,27 +343,7 @@ async def run_rag_stage(base_dir: Path, config: Dict) -> Dict:
             skip_installation_check=True,
         )
         
-        if path.is_file():
-            logger.info(f"Parsing file: {path.name}")
-        else:
-            logger.info(f"Parsing directory: {path.name}")
-        
-        parse_result = batch_parser.process_batch(
-            file_paths=[input_path],
-            output_dir=str(output_dir),
-            parse_method="auto",
-            recursive=True,
-        )
-        
-        logger.info(f"  Parsing completed: {len(parse_result.successful_files)} successful")
-        
-        # Collect markdown files
-        md_files = list(output_dir.rglob("*.md"))
-        markdown_paths = [str(f) for f in md_files]
-        
-        if not markdown_paths:
-            raise ValueError("No markdown files generated")
-        
+        markdown_paths = _parse_fast_documents(batch_parser, path, output_dir)
         logger.info(f"  Found {len(markdown_paths)} markdown file(s)")
         
         # Use OpenAI to query markdown content directly
@@ -367,8 +398,7 @@ async def run_rag_stage(base_dir: Path, config: Dict) -> Dict:
             logger.info(f"  Indexing completed: {batch_result.get('successful_rag_files', 0)} successful, {batch_result.get('failed_rag_files', 0)} failed")
             
             # Collect markdown paths from parser output
-            md_files = list(output_dir.rglob("*.md"))
-            markdown_paths = [str(f) for f in md_files]
+            markdown_paths = [str(file) for file in _markdown_files(output_dir)]
             
             if markdown_paths:
                 logger.info(f"  Found {len(markdown_paths)} markdown file(s)")

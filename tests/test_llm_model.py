@@ -86,7 +86,12 @@ class StageModelTests(unittest.IsolatedAsyncioTestCase):
     async def test_fast_queries_use_configured_model(self, client, parser):
         output = self.base / "rag_output"
         output.mkdir()
-        (output / "paper.md").write_text("A paper", encoding="utf-8")
+
+        def parse(**kwargs):
+            (output / "paper.md").write_text("A paper", encoding="utf-8")
+            return SimpleNamespace(successful_files=["paper.pdf"], failed_files=[])
+
+        parser.return_value.process_batch.side_effect = parse
         create = client.return_value.__enter__.return_value.chat.completions.create
         create.return_value = completion("An answer")
         config = {"fast_mode": True, "input_path": str(self.base / "paper.pdf")}
