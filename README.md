@@ -338,7 +338,12 @@ By default, the image model redraws reference figures to match the presentation 
 - Set `IMAGE_GEN_PROVIDER` in `paper2slides/.env` to choose the backend:
   - `openrouter` (default): uses `IMAGE_GEN_API_KEY`, `IMAGE_GEN_BASE_URL`, and `IMAGE_GEN_MODEL` (default `google/gemini-3-pro-image-preview`)
   - `google`: uses the official Gemini API at `GOOGLE_GENAI_BASE_URL` (default `https://generativelanguage.googleapis.com/v1beta`), `IMAGE_GEN_API_KEY`, `IMAGE_GEN_MODEL` (default `models/gemini-3-pro-image-preview`, must be image-capable), and `IMAGE_GEN_RESPONSE_MIME_TYPE` (default `text/plain`; use text types if your model does not support image responses)
-- Reference figures are sent as inline data when supported (Google) or as `image_url` attachments (OpenRouter).
+  - `atlas` uses the [Atlas Cloud prediction API](https://www.atlascloud.ai/docs/en/predictions). Set `IMAGE_GEN_API_KEY` to your Atlas key. Leave `IMAGE_GEN_BASE_URL` blank for `https://api.atlascloud.ai/api/v1/model`. Custom styles still use your configured chat endpoint.
+- Reference figures are sent as inline data (Google, Atlas) or as `image_url` attachments (OpenRouter).
+
+Atlas defaults to `bytedance/seedream-v4` at `2048x1152`. Override the size with `IMAGE_GEN_SIZE`. With reference images, Paper2Slides selects the [Seedream edit task](https://www.atlascloud.ai/models/bytedance/seedream-v4/edit) and sends the images as data URLs. For Nano Banana models, use `IMAGE_GEN_ASPECT_RATIO` (default `16:9`). Check that your chosen edit model accepts inline images.
+
+Atlas receives the prompt and attached images only when selected. Paper2Slides submits each task once and polls it for up to ten minutes. If a request times out, check the provider's task history before running it again to avoid duplicate charges.
 
 ### Image Generation Notes
 

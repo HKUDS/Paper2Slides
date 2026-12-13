@@ -15,6 +15,7 @@ import requests
 from openai import APIStatusError, OpenAI, OpenAIError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from . import atlas
 from .config import GenerationInput
 from .content_planner import ContentPlan, Section
 from ..utils.llm_model import create_llm_client, get_llm_base_url, get_llm_model
@@ -112,7 +113,8 @@ class ImageGenerator:
     ):
         self.provider = (provider or os.getenv("IMAGE_GEN_PROVIDER", "openrouter")).lower()
         self.api_key = api_key or os.getenv("IMAGE_GEN_API_KEY", "")
-        self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL") or "https://openrouter.ai/api/v1"
+        default_base_url = atlas.DEFAULT_BASE_URL if self.provider == "atlas" else "https://openrouter.ai/api/v1"
+        self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL") or default_base_url
         self.google_api_base_url = (
             google_api_base_url or os.getenv("GOOGLE_GENAI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta"
         ).rstrip("/")
@@ -123,12 +125,14 @@ class ImageGenerator:
             if self.provider == "google":
                 # Official Gemini API image-capable default
                 self.model = "models/gemini-1.5-flash"
+            elif self.provider == "atlas":
+                self.model = atlas.DEFAULT_MODEL
             else:
                 self.model = "google/gemini-3-pro-image-preview"
         
         if self.provider == "openrouter":
             self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
-        elif self.provider == "google":
+        elif self.provider in ("google", "atlas"):
             self.client = None
         else:
             raise ValueError(f"Unsupported image generation provider: {self.provider}")
@@ -464,6 +468,8 @@ class ImageGenerator:
         """Call image generation provider based on configuration."""
         if self.provider == "google":
             return self._call_model_google(prompt, reference_images)
+        if self.provider == "atlas":
+            return atlas.generate_image(self.base_url, self.api_key, self.model, prompt, reference_images)
         return self._call_model_openrouter(prompt, reference_images)
     
     def _call_model_openrouter(self, prompt: str, reference_images: List[dict]) -> tuple:
