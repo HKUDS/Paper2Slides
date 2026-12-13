@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional, List
 from dotenv import load_dotenv
 
-from ..utils import get_llm_model
+from ..utils.llm_model import get_llm_base_url, get_llm_model
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -33,18 +33,12 @@ class APIConfig:
     )
     """Required. Set via RAG_LLM_API_KEY env var or pass explicitly."""
     
-    llm_base_url: Optional[str] = field(
-        default_factory=lambda: os.getenv("RAG_LLM_BASE_URL", None)
-    )
+    llm_base_url: Optional[str] = field(default_factory=get_llm_base_url)
     """Optional. If None, uses OpenAI official API. Set via RAG_LLM_BASE_URL env var."""
     
-    llm_model: str = field(
-        default_factory=lambda: get_llm_model()
-    )
-    """Chat model name. Resolved via get_llm_model(): LLM_MODEL env wins; when
-    RAG_LLM_BASE_URL points off api.openai.com without LLM_MODEL a loud warning
-    is logged because the gpt-4o-mini fallback is rejected by most endpoints
-    (issue #37)."""
+    llm_model: str = field(default_factory=get_llm_model)
+    """Chat model name, defaulting to LLM_MODEL or gpt-4o-mini."""
+
     embedding_model: str = field(
         default_factory=lambda: os.getenv("EMBEDDING_MODEL", "text-embedding-3-large")
     )

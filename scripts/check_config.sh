@@ -59,20 +59,21 @@ if [ -f "$ENV_FILE" ]; then
         echo -e "${RED}✗${NC} Still using placeholder value"
         ERRORS=$((ERRORS + 1))
     else
-        echo -e "${GREEN}✓${NC} Configured (${RAG_LLM_API_KEY:0:8}...)"
+        echo -e "${GREEN}✓${NC} Configured"
     fi
 else
     echo -e "${RED}✗${NC} Not found"
-    echo "   Please copy env.example to paper2slides/.env"
+    echo "   Please copy paper2slides/.env.example to paper2slides/.env"
     ERRORS=$((ERRORS + 1))
 fi
 
 # Check 4b: LLM_MODEL vs non-OpenAI base URL (issue #37)
 echo -n "Checking LLM_MODEL vs RAG_LLM_BASE_URL... "
-if [ -n "$RAG_LLM_BASE_URL" ] && [[ "$RAG_LLM_BASE_URL" != *"api.openai.com"* ]] && [ -z "$LLM_MODEL" ]; then
-    echo -e "${RED}✗${NC} RAG_LLM_BASE_URL points at $RAG_LLM_BASE_URL but LLM_MODEL is not set"
-    echo "   Set LLM_MODEL to the model name your endpoint serves (e.g. deepseek-v4-pro)."
-    echo "   Without it the pipeline falls back to gpt-4o-mini and the endpoint returns 400."
+if [[ -n "${RAG_LLM_BASE_URL//[[:space:]]/}" &&
+      ! "$RAG_LLM_BASE_URL" =~ ^https?://api\.openai\.com(:[0-9]+)?(/|$) &&
+      -z "${LLM_MODEL//[[:space:]]/}" ]]; then
+    echo -e "${RED}✗${NC} LLM_MODEL is unset for a custom RAG_LLM_BASE_URL"
+    echo "   Set LLM_MODEL to the model name your endpoint serves."
     ERRORS=$((ERRORS + 1))
 else
     echo -e "${GREEN}✓${NC} Consistent"

@@ -6,12 +6,12 @@ import base64
 import re
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from openai import OpenAI
 
 from .config import GenerationInput, OutputType
 from ..summary import FigureInfo, TableInfo
-from ..utils import get_llm_model
+from ..utils.llm_model import get_llm_base_url, get_llm_model
 from ..prompts.content_planning import (
     PAPER_SLIDES_PLANNING_PROMPT,
     PAPER_POSTER_PLANNING_PROMPT,
@@ -116,16 +116,16 @@ class ContentPlanner:
         self,
         api_key: str = None,
         base_url: str = None,
-        model: str = None,
+        model: Optional[str] = None,
         max_tokens: int = None,
     ):
         import os
         self.api_key = api_key or os.getenv("RAG_LLM_API_KEY", "")
-        self.base_url = base_url or os.getenv("RAG_LLM_BASE_URL")
+        self.base_url = base_url or get_llm_base_url()
         self.model = model or get_llm_model(default="gpt-4o")
         # max_tokens: default 16000, override via RAG_LLM_MAX_TOKENS env or constructor
         # Note: deepseek has 8192 limit, set RAG_LLM_MAX_TOKENS=8192 if using deepseek
-        self.max_tokens = max_tokens or int(os.getenv("RAG_LLM_MAX_TOKENS", "16000"))
+        self.max_tokens = max_tokens or int(os.getenv("RAG_LLM_MAX_TOKENS", "").strip() or "16000")
         
         kwargs = {"api_key": self.api_key}
         if self.base_url:

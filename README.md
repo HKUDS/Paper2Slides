@@ -290,7 +290,7 @@ outputs/
 
 ### DeepSeek & Other OpenAI-Compatible Endpoints
 
-Works the same as the OpenAI default — point `RAG_LLM_BASE_URL` at the endpoint and name the model via `LLM_MODEL` so **every** stage uses it:
+In `paper2slides/.env`, set `LLM_MODEL` to a chat model served by `RAG_LLM_BASE_URL`. Paper2Slides uses it for RAG queries, summaries, planning, and custom style descriptions. Image rendering uses the separate `IMAGE_GEN_*` settings.
 
 ```env
 RAG_LLM_API_KEY="sk-..."
@@ -299,8 +299,9 @@ LLM_MODEL="deepseek-v4-pro"
 RAG_LLM_MAX_TOKENS="8192"
 ```
 
-> [!WARNING]
-> If `LLM_MODEL` is not set, Paper2Slides falls back to `gpt-4o-mini` — that model name is rejected with a 400 error by DeepSeek, Azure, local servers and most other endpoints. A startup warning tells you when this happens.
+When `LLM_MODEL` is blank, fast queries and planning use `gpt-4o`. Normal RAG queries, summaries, and custom style descriptions use `gpt-4o-mini`. For a custom endpoint, the pipeline logs a warning and `bash scripts/check_config.sh` flags the missing model.
+
+Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model available at the configured endpoint.
 
 ### Image Generation Providers
 

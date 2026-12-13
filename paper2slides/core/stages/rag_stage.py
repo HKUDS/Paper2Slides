@@ -1,7 +1,6 @@
 """
 RAG Stage - Document indexing and querying
 """
-import os
 import re
 import base64
 import logging
@@ -9,7 +8,8 @@ import asyncio
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from ...utils import save_json, get_llm_model
+from ...utils import save_json
+from ...utils.llm_model import create_llm_client, get_llm_model
 from ..paths import get_rag_checkpoint
 
 logger = logging.getLogger(__name__)
@@ -126,7 +126,7 @@ async def _run_fast_queries_by_category(
     max_concurrency: int = 10,
 ) -> Dict[str, List[Dict]]:
     """
-    Fast mode: Direct GPT-4o queries with markdown content and images in original positions
+    Fast mode: Query a vision-capable chat model with Markdown and inline images.
     
     Args:
         client: OpenAI client
@@ -320,14 +320,10 @@ async def run_rag_stage(base_dir: Path, config: Dict) -> Dict:
         model = get_llm_model(default="gpt-4o")
         logger.info(f"Running queries with {model} and images ({content_type})...")
         
-        from openai import OpenAI
-        
-        api_key = os.getenv("RAG_LLM_API_KEY", "")
-        base_url = os.getenv("RAG_LLM_BASE_URL")
-        client = OpenAI(api_key=api_key, base_url=base_url)
-        
-        # Execute queries (direct LLM with images in original positions)
-        if content_type == "paper":
+        if content_type != "paper":
+            raise ValueError("Fast mode currently only supports content_type='paper'")
+
+        with create_llm_client() as client:
             rag_results = await _run_fast_queries_by_category(
                 client=client,
                 markdown_content="",  # Not used anymore, content is processed inside
@@ -335,8 +331,6 @@ async def run_rag_stage(base_dir: Path, config: Dict) -> Dict:
                 queries_by_category=RAG_PAPER_QUERIES,
                 model=model,
             )
-        else:
-            raise ValueError("Fast mode currently only supports content_type='paper'")
         
         total = sum(len(r) for r in rag_results.values())
         logger.info(f"  Completed {total} queries")
