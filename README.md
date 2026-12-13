@@ -327,6 +327,12 @@ EMBEDDING_DIM="768"
 - Normal mode uses the same endpoint for embeddings. Match `EMBEDDING_DIM` to the model's vector length. Use a fresh `--output-dir` when switching embedding models to avoid reusing an incompatible index.
 - Configure image rendering separately below. With a hosted image provider, the rendering prompt and reference images still go to that provider.
 
+### Reference figures
+
+By default, the image model redraws reference figures to match the presentation style. Set `FIGURE_MODE=preserve` in `paper2slides/.env` to ask the model to retain the original panels, axes, legends, scale bars, and colors. This mode sends the selected source figures without a previously generated slide as a style reference.
+
+**Check the result against the paper.** The image model still renders the entire slide or poster and can change details. When exact reproduction is required, insert the original figure files directly in your presentation editor.
+
 ### Image Generation Providers
 
 - Set `IMAGE_GEN_PROVIDER` in `paper2slides/.env` to choose the backend:

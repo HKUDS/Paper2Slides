@@ -137,3 +137,19 @@ CONSISTENCY_HINT = "IMPORTANT: Maintain consistent colors and style with the ref
 SLIDE_FIGURE_HINT = "For reference figures: REDRAW them to match the visual style and color scheme. Preserve the original structure and key information, but make them BLEND seamlessly with the slide design."
 
 POSTER_FIGURE_HINT = "For reference figures: REDRAW them to match the visual style and color scheme. Preserve the original structure and key information, but make them BLEND seamlessly with the poster design."
+
+# Separate these prompts from the default redraw and chart styling instructions.
+_PRESERVE_FIGURES = (
+    "Use only the supplied research panels. Do not redraw, restyle, recolor, or "
+    "crop them. Keep every axis, scale bar, legend, color code, label, and "
+    "annotation intact. Apply the presentation style only to the background, "
+    "title, and captions. Never invent a missing figure or chart. "
+    "If no figure is attached, use a text-only layout."
+)
+
+SLIDE_FIGURE_HINT_PRESERVE = (
+    "Give the attached figures most of the slide area. " + _PRESERVE_FIGURES
+)
+POSTER_FIGURE_HINT_PRESERVE = (
+    "Arrange the attached figures prominently on the poster. " + _PRESERVE_FIGURES
+)

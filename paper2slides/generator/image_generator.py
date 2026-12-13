@@ -33,6 +33,8 @@ from ..prompts.image_generation import (
     CONSISTENCY_HINT,
     SLIDE_FIGURE_HINT,
     POSTER_FIGURE_HINT,
+    SLIDE_FIGURE_HINT_PRESERVE,
+    POSTER_FIGURE_HINT_PRESERVE,
 )
 
 
@@ -131,6 +133,17 @@ class ImageGenerator:
         else:
             raise ValueError(f"Unsupported image generation provider: {self.provider}")
     
+    @staticmethod
+    def _preserve_figures() -> bool:
+        """Request faithful rendering of reference figures instead of restyling them."""
+        return os.getenv("FIGURE_MODE", "").strip().lower() == "preserve"
+
+    @staticmethod
+    def _figure_layout_style(style_name: str, style: Optional[ProcessedStyle]) -> str:
+        if style_name == "custom" and style:
+            style_name = f"{style.style_name} with {style.color_tone}"
+        return f"Surrounding layout style: {style_name}. Use readable English text."
+
     def generate(
         self,
         plan: ContentPlan,
@@ -230,8 +243,8 @@ class ImageGenerator:
             
             image_data, mime_type = self._call_model(prompt, reference_images)
             
-            # Save 2nd slide (i=1) as style reference
-            if i == 1:
+            # A generated style reference can be mistaken for a source panel.
+            if i == 1 and not self._preserve_figures():
                 style_ref_image = {
                     "figure_id": "Reference Slide",
                     "caption": "STRICTLY MAINTAIN: same background color, same accent color, same font style, same chart/icon style. Keep visual consistency.",
@@ -320,6 +333,14 @@ class ImageGenerator:
     
     def _build_poster_prompt(self, format_prefix, style_name, processed_style: Optional[ProcessedStyle], sections_md) -> str:
         """Build prompt for poster."""
+        if self._preserve_figures():
+            return "\n\n".join([
+                format_prefix,
+                self._figure_layout_style(style_name, processed_style),
+                POSTER_FIGURE_HINT_PRESERVE,
+                f"---\nContent:\n{sections_md}",
+            ])
+
         parts = [format_prefix]
         
         if style_name == "custom" and processed_style:
@@ -337,6 +358,15 @@ class ImageGenerator:
     
     def _build_slide_prompt(self, style_name, processed_style: Optional[ProcessedStyle], sections_md, layout_rule, slide_info, context_md) -> str:
         """Build prompt for slide with layout rules and consistency."""
+        if self._preserve_figures():
+            return "\n\n".join([
+                FORMAT_SLIDE,
+                self._figure_layout_style(style_name, processed_style),
+                SLIDE_FIGURE_HINT_PRESERVE,
+                slide_info,
+                f"---\nThis slide content:\n{sections_md}",
+            ])
+
         parts = [FORMAT_SLIDE]
         
         if style_name == "custom" and processed_style:
