@@ -112,6 +112,7 @@ Examples from <a href="https://arxiv.org/abs/2512.02556">DeepSeek-V3.2: Pushing 
 - [🎯 Quick Start](#-quick-start)
 - [🏗️ Paper2Slides Framework](#%EF%B8%8F-paper2slides-framework)
 - [🔧 Configuration](#%EF%B8%8F-configuration)
+  - [Using a Local LLM](#using-a-local-llm)
 - [📁 Code Structure](#-code-structure)
 
 ---
@@ -302,6 +303,29 @@ RAG_LLM_MAX_TOKENS="8192"
 When `LLM_MODEL` is blank, fast queries and planning use `gpt-4o`. Normal RAG queries, summaries, and custom style descriptions use `gpt-4o-mini`. For a custom endpoint, the pipeline logs a warning and `bash scripts/check_config.sh` flags the missing model.
 
 Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model available at the configured endpoint.
+
+### Using a Local LLM
+
+For a local chat model, point `RAG_LLM_BASE_URL` at an OpenAI-compatible server such as [Ollama](https://docs.ollama.com/api/openai-compatibility), LM Studio, or vLLM. With Ollama running, download a vision model for papers with figures.
+
+```bash
+ollama pull qwen3-vl:8b
+ollama pull nomic-embed-text  # normal mode only
+```
+
+Set these entries in `paper2slides/.env`. The SDK requires a nonempty key. Ollama accepts the placeholder below for local models.
+
+```env
+RAG_LLM_BASE_URL="http://localhost:11434/v1"
+RAG_LLM_API_KEY="ollama"
+LLM_MODEL="qwen3-vl:8b"
+EMBEDDING_MODEL="nomic-embed-text"
+EMBEDDING_DIM="768"
+```
+
+- `--fast` sends the document and inline images directly to the chat model and skips embeddings. Check that the input fits the model's context window.
+- Normal mode uses the same endpoint for embeddings. Match `EMBEDDING_DIM` to the model's vector length. Use a fresh `--output-dir` when switching embedding models to avoid reusing an incompatible index.
+- Configure image rendering separately below. With a hosted image provider, the rendering prompt and reference images still go to that provider.
 
 ### Image Generation Providers
 

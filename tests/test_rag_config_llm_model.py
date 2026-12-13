@@ -9,6 +9,26 @@ from paper2slides.rag.config import APIConfig
 
 @patch.dict(os.environ, {}, clear=True)
 class APIConfigLLMModelTests(unittest.TestCase):
+    def test_blank_embedding_settings_keep_defaults(self):
+        os.environ.update(EMBEDDING_MODEL="", EMBEDDING_DIM="  ")
+        config = APIConfig(llm_api_key="k")
+        self.assertEqual(
+            (config.embedding_model, config.embedding_dim), ("text-embedding-3-large", 3072)
+        )
+
+    def test_local_chat_and_embedding_settings(self):
+        os.environ.update(
+            RAG_LLM_BASE_URL="http://localhost:11434/v1",
+            RAG_LLM_API_KEY="ollama",
+            LLM_MODEL="qwen3-vl:8b",
+            EMBEDDING_MODEL="nomic-embed-text",
+            EMBEDDING_DIM="768",
+        )
+        config = APIConfig()
+        self.assertEqual(config.llm_model, "qwen3-vl:8b")
+        self.assertEqual(config.llm_base_url, "http://localhost:11434/v1")
+        self.assertEqual((config.embedding_model, config.embedding_dim), ("nomic-embed-text", 768))
+
     def test_llm_model_env_wins(self):
         os.environ["LLM_MODEL"] = "deepseek-v4-pro"
         self.assertEqual(APIConfig(llm_api_key="k").llm_model, "deepseek-v4-pro")

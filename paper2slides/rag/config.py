@@ -40,10 +40,10 @@ class APIConfig:
     """Chat model name, defaulting to LLM_MODEL or gpt-4o-mini."""
 
     embedding_model: str = field(
-        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "text-embedding-3-large")
+        default_factory=lambda: os.getenv("EMBEDDING_MODEL", "").strip() or "text-embedding-3-large"
     )
     embedding_dim: int = field(
-        default_factory=lambda: int(os.getenv("EMBEDDING_DIM", "3072"))
+        default_factory=lambda: int(os.getenv("EMBEDDING_DIM", "").strip() or "3072")
     )
     embedding_max_tokens: int = 8192
     
