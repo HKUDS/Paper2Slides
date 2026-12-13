@@ -288,6 +288,21 @@ outputs/
 | `doraemon` | Colorful, friendly style with illustrations |
 | `custom` | Any text description for LLM-generated style |
 
+### DeepSeek & Other OpenAI-Compatible Endpoints
+
+In `paper2slides/.env`, set `LLM_MODEL` to a chat model served by `RAG_LLM_BASE_URL`. Paper2Slides uses it for RAG queries, summaries, planning, and custom style descriptions. Image rendering uses the separate `IMAGE_GEN_*` settings.
+
+```env
+RAG_LLM_API_KEY="sk-..."
+RAG_LLM_BASE_URL="https://api.deepseek.com/v1"
+LLM_MODEL="deepseek-v4-pro"
+RAG_LLM_MAX_TOKENS="8192"
+```
+
+When `LLM_MODEL` is blank, fast queries and planning use `gpt-4o`. Normal RAG queries, summaries, and custom style descriptions use `gpt-4o-mini`. For a custom endpoint, the pipeline logs a warning and `bash scripts/check_config.sh` flags the missing model.
+
+Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model available at the configured endpoint.
+
 ### Image Generation Providers
 
 - Set `IMAGE_GEN_PROVIDER` in `paper2slides/.env` to choose the backend:

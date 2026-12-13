@@ -12,11 +12,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 import requests
-from openai import OpenAI
+from openai import APIStatusError, OpenAI, OpenAIError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .config import GenerationInput
 from .content_planner import ContentPlan, Section
+from ..utils.llm_model import create_llm_client, get_llm_base_url, get_llm_model
 from ..prompts.image_generation import (
     STYLE_PROCESS_PROMPT,
     FORMAT_POSTER,
@@ -54,27 +55,45 @@ class ProcessedStyle:
     error: Optional[str] = None
 
 
-def process_custom_style(client: OpenAI, user_style: str, model: str = None) -> ProcessedStyle:
-    """Process user's custom style request with LLM."""
-    model = model or os.getenv("LLM_MODEL", "openai/gpt-4o-mini")
-    
+def process_custom_style(client: OpenAI, user_style: str, model: Optional[str] = None) -> ProcessedStyle:
+    """Parse the style, retrying only when the endpoint rejects JSON mode."""
+    model = model or get_llm_model()
+    messages = [{"role": "user", "content": STYLE_PROCESS_PROMPT.format(user_style=user_style)}]
     try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": STYLE_PROCESS_PROMPT.format(user_style=user_style)}],
-            response_format={"type": "json_object"},
-        )
-        result = json.loads(response.choices[0].message.content)
-        return ProcessedStyle(
-            style_name=result.get("style_name", ""),
-            color_tone=result.get("color_tone", ""),
-            special_elements=result.get("special_elements", ""),
-            decorations=result.get("decorations", ""),
-            valid=result.get("valid", False),
-            error=result.get("error"),
-        )
-    except Exception as e:
-        return ProcessedStyle(style_name="", color_tone="", special_elements="", decorations="", valid=False, error=str(e))
+        try:
+            response = client.chat.completions.create(
+                model=model, messages=messages, response_format={"type": "json_object"},
+            )
+        except APIStatusError as exc:
+            detail = str(exc).lower()
+            if exc.status_code not in (400, 422) or not any(
+                name in detail for name in ("response_format", "json_object", "json mode")
+            ):
+                raise
+            response = client.chat.completions.create(model=model, messages=messages)
+
+        # Some models return a valid object inside Markdown, even in JSON mode.
+        content = (response.choices[0].message.content or "").strip()
+        try:
+            result = json.loads(content)
+        except json.JSONDecodeError:
+            start = content.find("{")
+            if start < 0:
+                raise
+            result, _ = json.JSONDecoder().raw_decode(content, start)
+        if not isinstance(result, dict):
+            raise TypeError("Expected a JSON object describing the style")
+    except (OpenAIError, ValueError, TypeError, IndexError, AttributeError) as exc:
+        return ProcessedStyle("", "", "", "", valid=False, error=str(exc))
+
+    return ProcessedStyle(
+        style_name=result.get("style_name", ""),
+        color_tone=result.get("color_tone", ""),
+        special_elements=result.get("special_elements", ""),
+        decorations=result.get("decorations", ""),
+        valid=result.get("valid", False),
+        error=result.get("error"),
+    )
 
 
 class ImageGenerator:
@@ -91,8 +110,10 @@ class ImageGenerator:
     ):
         self.provider = (provider or os.getenv("IMAGE_GEN_PROVIDER", "openrouter")).lower()
         self.api_key = api_key or os.getenv("IMAGE_GEN_API_KEY", "")
-        self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL", "https://openrouter.ai/api/v1")
-        self.google_api_base_url = (google_api_base_url or os.getenv("GOOGLE_GENAI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta")).rstrip("/")
+        self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL") or "https://openrouter.ai/api/v1"
+        self.google_api_base_url = (
+            google_api_base_url or os.getenv("GOOGLE_GENAI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta"
+        ).rstrip("/")
         self.response_mime_type = response_mime_type or os.getenv("IMAGE_GEN_RESPONSE_MIME_TYPE", "text/plain")
         self.model = model or os.getenv("IMAGE_GEN_MODEL")
         
@@ -136,7 +157,15 @@ class ImageGenerator:
         # Process custom style with LLM if needed
         processed_style = None
         if style_name == "custom" and custom_style:
-            processed_style = process_custom_style(self.client, custom_style)
+            if os.getenv("RAG_LLM_API_KEY") or get_llm_base_url():
+                with create_llm_client() as chat_client:
+                    processed_style = process_custom_style(chat_client, custom_style)
+            elif self.client is not None:
+                # Standalone OpenRouter callers may only have image credentials.
+                model = get_llm_model(default="openai/gpt-4o-mini")
+                processed_style = process_custom_style(self.client, custom_style, model=model)
+            else:
+                raise ValueError("Set RAG_LLM_API_KEY to process a custom style.")
             if not processed_style.valid:
                 raise ValueError(f"Invalid custom style: {processed_style.error}")
         

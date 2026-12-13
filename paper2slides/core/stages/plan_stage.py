@@ -1,7 +1,6 @@
 """
 Plan Stage - Content planning
 """
-import os
 import logging
 from pathlib import Path
 from typing import Dict
@@ -57,11 +56,7 @@ async def run_plan_stage(base_dir: Path, config_dir: Path, config: Dict) -> Dict
     gen_input = GenerationInput(config=gen_config, content=content, origin=origin)
     
     logger.info("Planning content...")
-    api_key = os.getenv("RAG_LLM_API_KEY", "")
-    base_url = os.getenv("RAG_LLM_BASE_URL")
-    model = os.getenv("LLM_MODEL", "gpt-4o")
-
-    planner = ContentPlanner(api_key=api_key, base_url=base_url, model=model)
+    planner = ContentPlanner()
     plan = planner.plan(gen_input)
     
     logger.info(f"  Generated {len(plan.sections)} sections:")
