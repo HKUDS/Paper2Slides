@@ -339,11 +339,14 @@ By default, the image model redraws reference figures to match the presentation 
   - `openrouter` (default): uses `IMAGE_GEN_API_KEY`, `IMAGE_GEN_BASE_URL`, and `IMAGE_GEN_MODEL` (default `google/gemini-3-pro-image-preview`)
   - `google`: uses the official Gemini API at `GOOGLE_GENAI_BASE_URL` (default `https://generativelanguage.googleapis.com/v1beta`), `IMAGE_GEN_API_KEY`, `IMAGE_GEN_MODEL` (default `models/gemini-3-pro-image-preview`, must be image-capable), and `IMAGE_GEN_RESPONSE_MIME_TYPE` (default `text/plain`; use text types if your model does not support image responses)
   - `atlas` uses the [Atlas Cloud prediction API](https://www.atlascloud.ai/docs/en/predictions). Set `IMAGE_GEN_API_KEY` to your Atlas key. Leave `IMAGE_GEN_BASE_URL` blank for `https://api.atlascloud.ai/api/v1/model`. Custom styles still use your configured chat endpoint.
-- Reference figures are sent as inline data (Google, Atlas) or as `image_url` attachments (OpenRouter).
+  - `magic_hour` uses the [Magic Hour API](https://docs.magichour.ai/api-reference). Set `IMAGE_GEN_API_KEY` to a key from [magichour.ai/developer](https://magichour.ai/developer). Leave `IMAGE_GEN_BASE_URL` blank for `https://api.magichour.ai/v1`. Custom styles still use your configured chat endpoint.
+- Reference figures are sent as inline data (Google, Atlas), as `image_url` attachments (OpenRouter), or uploaded first (Magic Hour).
 
 Atlas defaults to `bytedance/seedream-v4` at `2048x1152`. Override the size with `IMAGE_GEN_SIZE`. With reference images, Paper2Slides selects the [Seedream edit task](https://www.atlascloud.ai/models/bytedance/seedream-v4/edit) and sends the images as data URLs. For Nano Banana models, use `IMAGE_GEN_ASPECT_RATIO` (default `16:9`). Check that your chosen edit model accepts inline images.
 
 Atlas receives the prompt and attached images only when selected. Paper2Slides submits each task once and polls it for up to ten minutes. If a request times out, check the provider's task history before running it again to avoid duplicate charges.
+
+Magic Hour defaults to `nano-banana-pro` at `16:9`. That model needs a paid plan; set `IMAGE_GEN_MODEL="default"` to let Magic Hour pick one your account can use. `IMAGE_GEN_ASPECT_RATIO` accepts `16:9`, `9:16` or `1:1`. Each image uses credits from your account, and a retried submission is not charged twice.
 
 ### Image Generation Notes
 
