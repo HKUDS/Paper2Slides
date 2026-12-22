@@ -168,6 +168,22 @@ class ImageGenerator:
             List of GeneratedImage (1 for poster, N for slides)
         """
         figure_images = self._load_figure_images(plan, gen_input.origin.base_path)
+        if self._preserve_figures():
+            # Check the whole plan before spending a model call on the first slide.
+            loaded = {img["figure_id"] for img in figure_images if img.get("base64")}
+            missing = [
+                f"section {section.id}: {ref.figure_id}"
+                for section in plan.sections
+                for ref in section.figures
+                if ref.figure_id not in loaded
+            ]
+            if missing:
+                raise ValueError(
+                    "FIGURE_MODE=preserve could not load source figures for "
+                    + ", ".join(missing)
+                    + ". Check the figure IDs and source image paths."
+                )
+
         style_name = gen_input.config.style.value
         custom_style = gen_input.config.custom_style
         
