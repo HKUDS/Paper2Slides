@@ -489,6 +489,12 @@ class ImageGenerator:
                     "image_url": {"url": f"data:{img['mime_type']};base64,{img['base64']}"}
                 })
         
+        extra_body = {"modalities": ["image", "text"]}
+        # Opt-in: OpenAI-compatible image routes such as MartLLM read the shape from image_config.
+        aspect_ratio = os.getenv("IMAGE_GEN_ASPECT_RATIO", "").strip()
+        if aspect_ratio:
+            extra_body["image_config"] = {"aspect_ratio": aspect_ratio}
+
         # Retry logic for API calls
         max_retries = 3
         retry_delay = 2  # seconds
@@ -500,7 +506,7 @@ class ImageGenerator:
                 response = self.client.chat.completions.create(
                     model=self.model,
                     messages=[{"role": "user", "content": content}],
-                    extra_body={"modalities": ["image", "text"]}
+                    extra_body=extra_body,
                 )
                 
                 # Check if response is valid

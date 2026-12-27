@@ -345,6 +345,18 @@ Atlas defaults to `bytedance/seedream-v4` at `2048x1152`. Override the size with
 
 Atlas receives the prompt and attached images only when selected. Paper2Slides submits each task once and polls it for up to ten minutes. If a request times out, check the provider's task history before running it again to avoid duplicate charges.
 
+`openrouter` works with other OpenAI-compatible endpoints that return images on chat completions. On that path, `IMAGE_GEN_ASPECT_RATIO` is optional: when it is set, Paper2Slides sends it as `image_config.aspect_ratio`; when it is blank, the request is unchanged. For example, [MartLLM](https://martllm.com/docs/media?ref=agent:paper2slides#pictures-on-the-chat-route):
+
+```bash
+IMAGE_GEN_PROVIDER="openrouter"
+IMAGE_GEN_BASE_URL="https://api.martllm.com/v1"
+IMAGE_GEN_API_KEY="your MartLLM key"
+IMAGE_GEN_MODEL="venice/nano-banana-pro"
+IMAGE_GEN_ASPECT_RATIO="16:9"
+```
+
+With reference figures, MartLLM sends the request to the model's edit version (`google/nano-banana-pro-edit`). Keys: [martllm.com/dashboard/keys](https://martllm.com/signup?ref=agent:paper2slides&next=/dashboard/keys).
+
 ### Image Generation Notes
 
 > [!TIP]
