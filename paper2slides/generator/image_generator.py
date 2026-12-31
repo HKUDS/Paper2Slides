@@ -15,7 +15,7 @@ import requests
 from openai import APIStatusError, OpenAI, OpenAIError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import atlas
+from . import atlas, litellm
 from .config import GenerationInput
 from .content_planner import ContentPlan, Section
 from ..utils.llm_model import create_llm_client, get_llm_base_url, get_llm_model
@@ -112,7 +112,10 @@ class ImageGenerator:
     ):
         self.provider = (provider or os.getenv("IMAGE_GEN_PROVIDER", "openrouter")).lower()
         self.api_key = api_key or os.getenv("IMAGE_GEN_API_KEY", "")
-        default_base_url = atlas.DEFAULT_BASE_URL if self.provider == "atlas" else "https://openrouter.ai/api/v1"
+        default_base_url = {
+            "atlas": atlas.DEFAULT_BASE_URL,
+            "litellm": None,
+        }.get(self.provider, "https://openrouter.ai/api/v1")
         self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL") or default_base_url
         self.google_api_base_url = (
             google_api_base_url or os.getenv("GOOGLE_GENAI_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta"
@@ -121,7 +124,7 @@ class ImageGenerator:
         self.model = model or os.getenv("IMAGE_GEN_MODEL")
         self.aspect_ratio = os.getenv("IMAGE_GEN_ASPECT_RATIO", "").strip() if self.provider == "openrouter" else ""
         
-        if not self.model:
+        if not self.model and self.provider != "litellm":
             if self.provider == "google":
                 # Official Gemini API image-capable default
                 self.model = "models/gemini-1.5-flash"
@@ -132,7 +135,7 @@ class ImageGenerator:
         
         if self.provider == "openrouter":
             self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
-        elif self.provider in ("google", "atlas"):
+        elif self.provider in ("google", "atlas", "litellm"):
             self.client = None
         else:
             raise ValueError(f"Unsupported image generation provider: {self.provider}")
@@ -487,6 +490,10 @@ class ImageGenerator:
             return self._call_model_google(prompt, reference_images)
         if self.provider == "atlas":
             return atlas.generate_image(self.base_url, self.api_key, self.model, prompt, reference_images)
+        if self.provider == "litellm":
+            return litellm.generate_image(
+                self.model, prompt, reference_images, self.api_key, self.base_url, os.getenv("IMAGE_GEN_SIZE")
+            )
         return self._call_model_openrouter(prompt, reference_images)
     
     def _call_model_openrouter(self, prompt: str, reference_images: List[dict]) -> tuple:

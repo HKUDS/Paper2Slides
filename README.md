@@ -341,13 +341,35 @@ In preserve mode, generation stops before rendering if a figure referenced by th
   - `openrouter` (default): uses `IMAGE_GEN_API_KEY`, `IMAGE_GEN_BASE_URL`, and `IMAGE_GEN_MODEL` (default `google/gemini-3-pro-image-preview`)
   - `google`: uses the official Gemini API at `GOOGLE_GENAI_BASE_URL` (default `https://generativelanguage.googleapis.com/v1beta`), `IMAGE_GEN_API_KEY`, `IMAGE_GEN_MODEL` (default `models/gemini-3-pro-image-preview`, must be image-capable), and `IMAGE_GEN_RESPONSE_MIME_TYPE` (default `text/plain`; use text types if your model does not support image responses)
   - `atlas` uses the [Atlas Cloud prediction API](https://www.atlascloud.ai/docs/en/predictions). Set `IMAGE_GEN_API_KEY` to your Atlas key. Leave `IMAGE_GEN_BASE_URL` blank for `https://api.atlascloud.ai/api/v1/model`. Custom styles still use your configured chat endpoint.
-- Reference figures are sent as inline data (Google, Atlas) or as `image_url` attachments (OpenRouter).
+  - `litellm` uses the optional [LiteLLM SDK](#optional-litellm-provider) to call a model directly or through a proxy.
+- Reference figures are sent as inline data (Google, Atlas), `image_url` attachments (OpenRouter), or files for image edits (LiteLLM).
 
 For OpenRouter and compatible chat endpoints, set `IMAGE_GEN_ASPECT_RATIO` to a ratio supported by your model, such as `16:9`, `9:16`, or `1:1`. Paper2Slides uses it in both the layout prompt and `image_config.aspect_ratio`. Leave it blank to keep the default landscape prompt and omit `image_config`. If you switch from Atlas, check this setting before rendering.
 
 Atlas defaults to `bytedance/seedream-v4` at `2048x1152`. Override the size with `IMAGE_GEN_SIZE`. With reference images, Paper2Slides selects the [Seedream edit task](https://www.atlascloud.ai/models/bytedance/seedream-v4/edit) and sends the images as data URLs. For Nano Banana models, use `IMAGE_GEN_ASPECT_RATIO` (default `16:9`). Check that your chosen edit model accepts inline images.
 
 Atlas receives the prompt and attached images only when selected. Paper2Slides submits each task once and polls it for up to ten minutes. If a request times out, check the provider's task history before running it again to avoid duplicate charges.
+
+#### Optional LiteLLM provider
+
+Install the extra dependencies only if you use LiteLLM. The supported LiteLLM versions use OpenAI SDK 2.x, so use a separate environment if you also need OpenAI SDK 3.x. Run the following command from the repository root.
+
+```bash
+python -m pip install -r requirements.txt -r requirements-litellm.txt
+```
+
+In `paper2slides/.env`, set `IMAGE_GEN_MODEL` to the provider name and model ID separated by a slash. This example calls an OpenAI image model directly. Supply your own API key.
+
+```env
+IMAGE_GEN_PROVIDER="litellm"
+IMAGE_GEN_MODEL="openai/gpt-image-1"
+IMAGE_GEN_API_KEY=""
+IMAGE_GEN_BASE_URL=""
+```
+
+For an OpenAI-compatible LiteLLM proxy, set `IMAGE_GEN_BASE_URL` to its API base, use its key, and set `IMAGE_GEN_MODEL` to `openai/<proxy-model-alias>`. If the model supports it, you can set `IMAGE_GEN_SIZE` to a supported pixel size.
+
+Text-only requests use image generation. Slides and posters with figures or a style reference require a model that supports image edits. Paper2Slides calls the SDK once per image. The SDK or upstream service may retry internally, so check your provider's job history after a timeout before running again.
 
 ### Image Generation Notes
 

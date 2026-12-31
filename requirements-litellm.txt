@@ -1,0 +1,2 @@
+# Optional image provider. Install alongside the base requirements.
+litellm>=1.97.0,<1.106.0
