@@ -15,14 +15,13 @@ import requests
 from openai import APIStatusError, OpenAI, OpenAIError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import atlas, magic_hour
+from . import atlas, litellm, magic_hour
 from .config import GenerationInput
 from .content_planner import ContentPlan, Section
 from ..utils.llm_model import create_llm_client, get_llm_base_url, get_llm_model
 from ..prompts.image_generation import (
     STYLE_PROCESS_PROMPT,
-    FORMAT_POSTER,
-    FORMAT_SLIDE,
+    image_layout,
     POSTER_STYLE_HINTS,
     SLIDE_STYLE_HINTS,
     SLIDE_LAYOUTS_ACADEMIC,
@@ -115,6 +114,7 @@ class ImageGenerator:
         self.api_key = api_key or os.getenv("IMAGE_GEN_API_KEY", "")
         default_base_url = {
             "atlas": atlas.DEFAULT_BASE_URL,
+            "litellm": None,
             "magic_hour": magic_hour.DEFAULT_BASE_URL,
         }.get(self.provider, "https://openrouter.ai/api/v1")
         self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL") or default_base_url
@@ -123,8 +123,9 @@ class ImageGenerator:
         ).rstrip("/")
         self.response_mime_type = response_mime_type or os.getenv("IMAGE_GEN_RESPONSE_MIME_TYPE", "text/plain")
         self.model = model or os.getenv("IMAGE_GEN_MODEL")
+        self.aspect_ratio = os.getenv("IMAGE_GEN_ASPECT_RATIO", "").strip() if self.provider == "openrouter" else ""
         
-        if not self.model:
+        if not self.model and self.provider != "litellm":
             if self.provider == "google":
                 # Official Gemini API image-capable default
                 self.model = "models/gemini-1.5-flash"
@@ -137,7 +138,7 @@ class ImageGenerator:
         
         if self.provider == "openrouter":
             self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
-        elif self.provider in ("google", "atlas", "magic_hour"):
+        elif self.provider in ("google", "atlas", "litellm", "magic_hour"):
             self.client = None
         else:
             raise ValueError(f"Unsupported image generation provider: {self.provider}")
@@ -173,6 +174,22 @@ class ImageGenerator:
             List of GeneratedImage (1 for poster, N for slides)
         """
         figure_images = self._load_figure_images(plan, gen_input.origin.base_path)
+        if self._preserve_figures():
+            # Check the whole plan before spending a model call on the first slide.
+            loaded = {img["figure_id"] for img in figure_images if img.get("base64")}
+            missing = [
+                f"section {section.id}: {ref.figure_id}"
+                for section in plan.sections
+                for ref in section.figures
+                if ref.figure_id not in loaded
+            ]
+            if missing:
+                raise ValueError(
+                    "FIGURE_MODE=preserve could not load source figures for "
+                    + ", ".join(missing)
+                    + ". Check the figure IDs and source image paths."
+                )
+
         style_name = gen_input.config.style.value
         custom_style = gen_input.config.custom_style
         
@@ -205,7 +222,7 @@ class ImageGenerator:
     def _generate_poster(self, style_name, processed_style: Optional[ProcessedStyle], sections_md, images) -> List[GeneratedImage]:
         """Generate 1 poster image."""
         prompt = self._build_poster_prompt(
-            format_prefix=FORMAT_POSTER,
+            format_prefix=image_layout("poster", self.aspect_ratio),
             style_name=style_name,
             processed_style=processed_style,
             sections_md=sections_md,
@@ -367,16 +384,17 @@ class ImageGenerator:
     
     def _build_slide_prompt(self, style_name, processed_style: Optional[ProcessedStyle], sections_md, layout_rule, slide_info, context_md) -> str:
         """Build prompt for slide with layout rules and consistency."""
+        format_prefix = image_layout("slide", self.aspect_ratio)
         if self._preserve_figures():
             return "\n\n".join([
-                FORMAT_SLIDE,
+                format_prefix,
                 self._figure_layout_style(style_name, processed_style),
                 SLIDE_FIGURE_HINT_PRESERVE,
                 slide_info,
                 f"---\nThis slide content:\n{sections_md}",
             ])
 
-        parts = [FORMAT_SLIDE]
+        parts = [format_prefix]
         
         if style_name == "custom" and processed_style:
             parts.append(f"Style: {self._format_custom_style_for_slide(processed_style)}")
@@ -477,6 +495,10 @@ class ImageGenerator:
             return atlas.generate_image(self.base_url, self.api_key, self.model, prompt, reference_images)
         if self.provider == "magic_hour":
             return magic_hour.generate_image(self.base_url, self.api_key, self.model, prompt, reference_images)
+        if self.provider == "litellm":
+            return litellm.generate_image(
+                self.model, prompt, reference_images, self.api_key, self.base_url, os.getenv("IMAGE_GEN_SIZE")
+            )
         return self._call_model_openrouter(prompt, reference_images)
     
     def _call_model_openrouter(self, prompt: str, reference_images: List[dict]) -> tuple:
@@ -496,6 +518,10 @@ class ImageGenerator:
                     "image_url": {"url": f"data:{img['mime_type']};base64,{img['base64']}"}
                 })
         
+        extra_body = {"modalities": ["image", "text"]}
+        if self.aspect_ratio:
+            extra_body["image_config"] = {"aspect_ratio": self.aspect_ratio}
+
         # Retry logic for API calls
         max_retries = 3
         retry_delay = 2  # seconds
@@ -507,7 +533,7 @@ class ImageGenerator:
                 response = self.client.chat.completions.create(
                     model=self.model,
                     messages=[{"role": "user", "content": content}],
-                    extra_body={"modalities": ["image", "text"]}
+                    extra_body=extra_body,
                 )
                 
                 # Check if response is valid

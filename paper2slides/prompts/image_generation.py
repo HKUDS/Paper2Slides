@@ -28,9 +28,20 @@ Examples:
 
 If inappropriate, set valid=false with error."""
 
-# Format prefixes
-FORMAT_POSTER = "Wide landscape poster layout (16:9 aspect ratio). Just ONE poster. Keep information density moderate, leave whitespace for readability."
-FORMAT_SLIDE = "Wide landscape slide layout (16:9 aspect ratio)."
+
+def image_layout(kind: str, aspect_ratio: str = "") -> str:
+    """Keep the original prompt unless the user requests another shape."""
+    if not aspect_ratio or aspect_ratio == "16:9":
+        layout = f"Wide landscape {kind} layout (16:9 aspect ratio)."
+    else:
+        layout = f"{kind.capitalize()} layout ({aspect_ratio} aspect ratio)."
+    if kind == "poster":
+        layout += " Just ONE poster. Keep information density moderate, leave whitespace for readability."
+    return layout
+
+
+FORMAT_POSTER = image_layout("poster")
+FORMAT_SLIDE = image_layout("slide")
 
 # Style hints for poster
 POSTER_STYLE_HINTS: Dict[str, str] = {
