@@ -331,6 +331,8 @@ EMBEDDING_DIM="768"
 
 By default, the image model redraws reference figures to match the presentation style. Set `FIGURE_MODE=preserve` in `paper2slides/.env` to ask the model to retain the original panels, axes, legends, scale bars, and colors. This mode sends the selected source figures without a previously generated slide as a style reference.
 
+In preserve mode, generation stops before rendering if a figure referenced by the plan is missing, unreadable, or empty. Use the section and figure IDs in the error to check the source image paths. Unused figures are optional.
+
 **Check the result against the paper.** The image model still renders the entire slide or poster and can change details. When exact reproduction is required, insert the original figure files directly in your presentation editor.
 
 ### Image Generation Providers
