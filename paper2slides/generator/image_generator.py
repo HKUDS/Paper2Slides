@@ -21,8 +21,7 @@ from .content_planner import ContentPlan, Section
 from ..utils.llm_model import create_llm_client, get_llm_base_url, get_llm_model
 from ..prompts.image_generation import (
     STYLE_PROCESS_PROMPT,
-    FORMAT_POSTER,
-    FORMAT_SLIDE,
+    image_layout,
     POSTER_STYLE_HINTS,
     SLIDE_STYLE_HINTS,
     SLIDE_LAYOUTS_ACADEMIC,
@@ -120,6 +119,7 @@ class ImageGenerator:
         ).rstrip("/")
         self.response_mime_type = response_mime_type or os.getenv("IMAGE_GEN_RESPONSE_MIME_TYPE", "text/plain")
         self.model = model or os.getenv("IMAGE_GEN_MODEL")
+        self.aspect_ratio = os.getenv("IMAGE_GEN_ASPECT_RATIO", "").strip() if self.provider == "openrouter" else ""
         
         if not self.model:
             if self.provider == "google":
@@ -216,7 +216,7 @@ class ImageGenerator:
     def _generate_poster(self, style_name, processed_style: Optional[ProcessedStyle], sections_md, images) -> List[GeneratedImage]:
         """Generate 1 poster image."""
         prompt = self._build_poster_prompt(
-            format_prefix=FORMAT_POSTER,
+            format_prefix=image_layout("poster", self.aspect_ratio),
             style_name=style_name,
             processed_style=processed_style,
             sections_md=sections_md,
@@ -378,16 +378,17 @@ class ImageGenerator:
     
     def _build_slide_prompt(self, style_name, processed_style: Optional[ProcessedStyle], sections_md, layout_rule, slide_info, context_md) -> str:
         """Build prompt for slide with layout rules and consistency."""
+        format_prefix = image_layout("slide", self.aspect_ratio)
         if self._preserve_figures():
             return "\n\n".join([
-                FORMAT_SLIDE,
+                format_prefix,
                 self._figure_layout_style(style_name, processed_style),
                 SLIDE_FIGURE_HINT_PRESERVE,
                 slide_info,
                 f"---\nThis slide content:\n{sections_md}",
             ])
 
-        parts = [FORMAT_SLIDE]
+        parts = [format_prefix]
         
         if style_name == "custom" and processed_style:
             parts.append(f"Style: {self._format_custom_style_for_slide(processed_style)}")
@@ -505,6 +506,10 @@ class ImageGenerator:
                     "image_url": {"url": f"data:{img['mime_type']};base64,{img['base64']}"}
                 })
         
+        extra_body = {"modalities": ["image", "text"]}
+        if self.aspect_ratio:
+            extra_body["image_config"] = {"aspect_ratio": self.aspect_ratio}
+
         # Retry logic for API calls
         max_retries = 3
         retry_delay = 2  # seconds
@@ -516,7 +521,7 @@ class ImageGenerator:
                 response = self.client.chat.completions.create(
                     model=self.model,
                     messages=[{"role": "user", "content": content}],
-                    extra_body={"modalities": ["image", "text"]}
+                    extra_body=extra_body,
                 )
                 
                 # Check if response is valid

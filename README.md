@@ -343,6 +343,8 @@ In preserve mode, generation stops before rendering if a figure referenced by th
   - `atlas` uses the [Atlas Cloud prediction API](https://www.atlascloud.ai/docs/en/predictions). Set `IMAGE_GEN_API_KEY` to your Atlas key. Leave `IMAGE_GEN_BASE_URL` blank for `https://api.atlascloud.ai/api/v1/model`. Custom styles still use your configured chat endpoint.
 - Reference figures are sent as inline data (Google, Atlas) or as `image_url` attachments (OpenRouter).
 
+For OpenRouter and compatible chat endpoints, set `IMAGE_GEN_ASPECT_RATIO` to a ratio supported by your model, such as `16:9`, `9:16`, or `1:1`. Paper2Slides uses it in both the layout prompt and `image_config.aspect_ratio`. Leave it blank to keep the default landscape prompt and omit `image_config`. If you switch from Atlas, check this setting before rendering.
+
 Atlas defaults to `bytedance/seedream-v4` at `2048x1152`. Override the size with `IMAGE_GEN_SIZE`. With reference images, Paper2Slides selects the [Seedream edit task](https://www.atlascloud.ai/models/bytedance/seedream-v4/edit) and sends the images as data URLs. For Nano Banana models, use `IMAGE_GEN_ASPECT_RATIO` (default `16:9`). Check that your chosen edit model accepts inline images.
 
 Atlas receives the prompt and attached images only when selected. Paper2Slides submits each task once and polls it for up to ten minutes. If a request times out, check the provider's task history before running it again to avoid duplicate charges.
