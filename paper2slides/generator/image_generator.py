@@ -15,7 +15,7 @@ import requests
 from openai import APIStatusError, OpenAI, OpenAIError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import atlas, litellm
+from . import atlas, litellm, magic_hour
 from .config import GenerationInput
 from .content_planner import ContentPlan, Section
 from ..utils.llm_model import create_llm_client, get_llm_base_url, get_llm_model
@@ -115,6 +115,7 @@ class ImageGenerator:
         default_base_url = {
             "atlas": atlas.DEFAULT_BASE_URL,
             "litellm": None,
+            "magic_hour": magic_hour.DEFAULT_BASE_URL,
         }.get(self.provider, "https://openrouter.ai/api/v1")
         self.base_url = base_url or os.getenv("IMAGE_GEN_BASE_URL") or default_base_url
         self.google_api_base_url = (
@@ -130,12 +131,14 @@ class ImageGenerator:
                 self.model = "models/gemini-1.5-flash"
             elif self.provider == "atlas":
                 self.model = atlas.DEFAULT_MODEL
+            elif self.provider == "magic_hour":
+                self.model = magic_hour.DEFAULT_MODEL
             else:
                 self.model = "google/gemini-3-pro-image-preview"
         
         if self.provider == "openrouter":
             self.client = OpenAI(api_key=self.api_key, base_url=self.base_url)
-        elif self.provider in ("google", "atlas", "litellm"):
+        elif self.provider in ("google", "atlas", "litellm", "magic_hour"):
             self.client = None
         else:
             raise ValueError(f"Unsupported image generation provider: {self.provider}")
@@ -490,6 +493,8 @@ class ImageGenerator:
             return self._call_model_google(prompt, reference_images)
         if self.provider == "atlas":
             return atlas.generate_image(self.base_url, self.api_key, self.model, prompt, reference_images)
+        if self.provider == "magic_hour":
+            return magic_hour.generate_image(self.base_url, self.api_key, self.model, prompt, reference_images)
         if self.provider == "litellm":
             return litellm.generate_image(
                 self.model, prompt, reference_images, self.api_key, self.base_url, os.getenv("IMAGE_GEN_SIZE")
