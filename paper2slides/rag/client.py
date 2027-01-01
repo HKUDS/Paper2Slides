@@ -14,6 +14,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from lightrag.llm.openai import openai_complete_if_cache, openai_embed
 from lightrag.utils import EmbeddingFunc
 
+from ..utils.llm_model import XINDU_BASE_URL
 from .config import RAGConfig
 
 
@@ -122,7 +123,7 @@ class RAGClient:
     def _create_embedding_func(self) -> EmbeddingFunc:
         api = self.config.api
         separate = api.embedding_base_url or api.embedding_api_key
-        if separate:
+        if separate or (api.llm_base_url or "").rstrip("/") == XINDU_BASE_URL:
             if not api.embedding_base_url or not api.embedding_api_key:
                 raise ValueError("Set both EMBEDDING_BASE_URL and EMBEDDING_API_KEY or use --fast.")
             api_kwargs = {"api_key": api.embedding_api_key, "base_url": api.embedding_base_url}

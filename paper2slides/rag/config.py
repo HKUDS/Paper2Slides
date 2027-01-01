@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional, List
 from dotenv import load_dotenv
 
-from ..utils.llm_model import get_llm_base_url, get_llm_model
+from ..utils.llm_model import get_llm_api_key, get_llm_base_url, get_llm_model
 
 PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -28,10 +28,8 @@ class APIConfig:
     Base URL is optional (defaults to OpenAI official API).
     """
     
-    llm_api_key: str = field(
-        default_factory=lambda: os.getenv("RAG_LLM_API_KEY", "")
-    )
-    """Required. Set via RAG_LLM_API_KEY env var or pass explicitly."""
+    llm_api_key: str = field(default="", repr=False)
+    """Pass a key explicitly or use the selected chat provider's key."""
     
     llm_base_url: Optional[str] = field(default_factory=get_llm_base_url)
     """Optional. If None, uses OpenAI official API. Set via RAG_LLM_BASE_URL env var."""
@@ -54,6 +52,7 @@ class APIConfig:
     )
 
     def __post_init__(self):
+        self.llm_api_key = self.llm_api_key or get_llm_api_key(self.llm_base_url)
         if not self.llm_api_key:
             raise ValueError(
                 "API key is required. Set RAG_LLM_API_KEY environment variable "

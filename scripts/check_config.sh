@@ -50,12 +50,18 @@ if [ -f "$ENV_FILE" ]; then
     echo -e "${GREEN}✓${NC} Found at $ENV_FILE"
     
     # Check 4: API Key
-    echo -n "Checking RAG_LLM_API_KEY... "
     source "$ENV_FILE"
-    if [ -z "$RAG_LLM_API_KEY" ]; then
+    key_name=RAG_LLM_API_KEY
+    provider=$(printf %s "$RAG_LLM_PROVIDER" | tr '[:upper:]' '[:lower:]')
+    if [[ "$provider" == "xindu" ]]; then
+        key_name=XINDU_API_KEY
+    fi
+    echo -n "Checking $key_name... "
+    chat_key=${!key_name}
+    if [[ -z "${chat_key//[[:space:]]/}" ]]; then
         echo -e "${RED}✗${NC} Not set in .env file"
         ERRORS=$((ERRORS + 1))
-    elif [ "$RAG_LLM_API_KEY" = "your-api-key-here" ]; then
+    elif [ "$chat_key" = "your-api-key-here" ]; then
         echo -e "${RED}✗${NC} Still using placeholder value"
         ERRORS=$((ERRORS + 1))
     else
@@ -69,7 +75,7 @@ fi
 
 # Check 4b: LLM_MODEL vs non-OpenAI base URL (issue #37)
 echo -n "Checking LLM_MODEL vs RAG_LLM_BASE_URL... "
-if [[ -n "${RAG_LLM_BASE_URL//[[:space:]]/}" &&
+if [[ "$provider" != "xindu" && -n "${RAG_LLM_BASE_URL//[[:space:]]/}" &&
       ! "$RAG_LLM_BASE_URL" =~ ^https?://api\.openai\.com(:[0-9]+)?(/|$) &&
       -z "${LLM_MODEL//[[:space:]]/}" ]]; then
     echo -e "${RED}✗${NC} LLM_MODEL is unset for a custom RAG_LLM_BASE_URL"

@@ -77,3 +77,10 @@ class RAGConnectionTests(unittest.TestCase):
         system, user = chat.call_args.kwargs["messages"]
         self.assertEqual(system, {"role": "system", "content": "be brief"})
         self.assertEqual(user["role"], "user")
+
+    def test_embedding_requests_need_their_own_connection(self):
+        os.environ.update(RAG_LLM_PROVIDER="xindu", XINDU_API_KEY="dedicated")
+        with self.assertRaisesRegex(ValueError, "EMBEDDING_BASE_URL"):
+            client()._create_embedding_func()
+        os.environ.update(EMBEDDING_API_KEY="index", EMBEDDING_BASE_URL="http://localhost:11434/v1")
+        self.assertEqual(embedding_request(client())["api_key"], "index")
