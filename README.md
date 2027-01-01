@@ -302,7 +302,34 @@ RAG_LLM_MAX_TOKENS="8192"
 
 When `LLM_MODEL` is blank, fast queries and planning use `gpt-4o`. Normal RAG queries, summaries, and custom style descriptions use `gpt-4o-mini`. For a custom endpoint, the pipeline logs a warning and `bash scripts/check_config.sh` flags the missing model.
 
-Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model available at the configured endpoint.
+Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model. Set both `EMBEDDING_BASE_URL` and `EMBEDDING_API_KEY` to use a separate service. Otherwise the existing chat connection is reused.
+
+### Xindu
+
+[Get an API key](https://xindu.xyz) and put it in `XINDU_API_KEY`. Select the
+chat preset in `paper2slides/.env`:
+
+```env
+RAG_LLM_PROVIDER="xindu"
+LLM_MODEL="gpt-6.3-astra"
+```
+
+This sends chat requests to `https://xindu.xyz/v1/chat/completions`. You can
+also set `LLM_MODEL` to an ID available to your key, such as `claude-opus-5-6`
+or `gemini-4-argon`. Choose a vision-capable model for inputs with figures.
+
+Use `--fast` to skip embeddings. For normal mode, configure a separate
+embedding endpoint and key, for example with Ollama running locally:
+
+```env
+EMBEDDING_BASE_URL="http://localhost:11434/v1"
+EMBEDDING_API_KEY="ollama"
+EMBEDDING_MODEL="nomic-embed-text"
+EMBEDDING_DIM="768"
+```
+
+Image rendering still uses the [image generation provider](#image-generation-providers)
+you configured separately.
 
 ### Using a Local LLM
 
