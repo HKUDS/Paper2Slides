@@ -46,7 +46,13 @@ class APIConfig:
         default_factory=lambda: int(os.getenv("EMBEDDING_DIM", "").strip() or "3072")
     )
     embedding_max_tokens: int = 8192
-    
+    embedding_api_key: str = field(
+        default_factory=lambda: os.getenv("EMBEDDING_API_KEY", "").strip(), repr=False
+    )
+    embedding_base_url: str = field(
+        default_factory=lambda: os.getenv("EMBEDDING_BASE_URL", "").strip()
+    )
+
     def __post_init__(self):
         if not self.llm_api_key:
             raise ValueError(

@@ -93,19 +93,25 @@ class RAGClient:
                     **kwargs,
                 )
             elif image_data:
+                messages = []
+                if system_prompt:
+                    messages.append({"role": "system", "content": system_prompt})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{image_data}"},
+                            },
+                        ],
+                    }
+                )
                 return openai_complete_if_cache(
                     api.llm_model, "",
                     system_prompt=None, history_messages=[],
-                    messages=[
-                        {"role": "system", "content": system_prompt} if system_prompt else None,
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": prompt},
-                                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_data}"}},
-                            ],
-                        } if image_data else {"role": "user", "content": prompt},
-                    ],
+                    messages=messages,
                     **api_kwargs,
                     **kwargs,
                 )
@@ -115,7 +121,13 @@ class RAGClient:
     
     def _create_embedding_func(self) -> EmbeddingFunc:
         api = self.config.api
-        api_kwargs = self._get_api_kwargs()
+        separate = api.embedding_base_url or api.embedding_api_key
+        if separate:
+            if not api.embedding_base_url or not api.embedding_api_key:
+                raise ValueError("Set both EMBEDDING_BASE_URL and EMBEDDING_API_KEY or use --fast.")
+            api_kwargs = {"api_key": api.embedding_api_key, "base_url": api.embedding_base_url}
+        else:
+            api_kwargs = self._get_api_kwargs()
         # openai_embed is already wrapped by @wrap_embedding_func_with_attrs as an EmbeddingFunc
         # with default embedding_dim=1536. Use openai_embed.func to get the raw async function
         # and avoid double-wrapping which causes vector count mismatch validation errors.

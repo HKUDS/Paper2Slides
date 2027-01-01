@@ -302,7 +302,7 @@ RAG_LLM_MAX_TOKENS="8192"
 
 When `LLM_MODEL` is blank, fast queries and planning use `gpt-4o`. Normal RAG queries, summaries, and custom style descriptions use `gpt-4o-mini`. For a custom endpoint, the pipeline logs a warning and `bash scripts/check_config.sh` flags the missing model.
 
-Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model available at the configured endpoint.
+Choose a model that accepts images when fast mode or planning includes figures. Normal mode also needs an embedding model. Set both `EMBEDDING_BASE_URL` and `EMBEDDING_API_KEY` to use a separate service. Otherwise the existing chat connection is reused.
 
 ### Using a Local LLM
 
